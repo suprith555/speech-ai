@@ -1,65 +1,288 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+type HistoryItem = {
+  text: string;
+  filename: string;
+  created_at: string;
+};
 
 export default function Home() {
+  const [recording, setRecording] = useState(false);
+  const [audio, setAudio] = useState("");
+  const [transcript, setTranscript] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+
+  const fetchHistory = async () => {
+    const res = await fetch("http://localhost:5000/history");
+    const data = await res.json();
+    setHistory(data);
+  };
+
+  useEffect(() => {
+    fetchHistory();
+  }, []);
+
+  const sendAudioToBackend = async (file: Blob, filename: string) => {
+    setLoading(true);
+    setTranscript("");
+
+    const formData = new FormData();
+    formData.append("file", file, filename);
+
+    const response = await fetch("http://localhost:5000/transcribe", {
+      method: "POST",
+      body: formData,
+    });
+
+    const data = await response.json();
+
+    setTranscript(data.transcript || data.error || "No transcript found");
+    setLoading(false);
+    fetchHistory();
+  };
+
+  const startRecording = async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mediaRecorder = new MediaRecorder(stream);
+    mediaRecorderRef.current = mediaRecorder;
+
+    const chunks: Blob[] = [];
+
+    mediaRecorder.ondataavailable = (event) => {
+      chunks.push(event.data);
+    };
+
+    mediaRecorder.onstop = async () => {
+      const blob = new Blob(chunks, { type: "audio/webm" });
+      const audioURL = URL.createObjectURL(blob);
+      setAudio(audioURL);
+      await sendAudioToBackend(blob, "recording.webm");
+    };
+
+    mediaRecorder.start();
+    setRecording(true);
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+    }
+  };
+
+  const uploadAudio = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const audioURL = URL.createObjectURL(file);
+    setAudio(audioURL);
+
+    await sendAudioToBackend(file, file.name);
+  };
+
+  const copyTranscript = async () => {
+    await navigator.clipboard.writeText(transcript);
+    alert("Transcript copied!");
+  };
+
+  const downloadTranscript = () => {
+    const blob = new Blob([transcript], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "transcript.txt";
+    a.click();
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="min-h-screen bg-[#020617] text-white px-6 py-8">
+      <div className="max-w-7xl mx-auto">
+        <nav className="flex justify-between items-center mb-12">
+          <div>
+            <h1 className="text-2xl font-bold">SpeechAI</h1>
+            <p className="text-slate-400 text-sm">
+              AI-powered Speech-to-Text Platform
+            </p>
+          </div>
+
+          <div className="px-4 py-2 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+            Whisper AI Active
+          </div>
+        </nav>
+
+        <section className="text-center mb-12">
+          <h2 className="text-5xl md:text-6xl font-extrabold bg-gradient-to-r from-cyan-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+            Convert Voice Into Text
+          </h2>
+
+          <p className="mt-4 text-slate-400 max-w-2xl mx-auto">
+            Record live audio or upload an audio file and generate accurate AI transcripts instantly.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+        </section>
+
+        <section className="grid lg:grid-cols-3 gap-8">
+          <div className="rounded-3xl bg-white/10 border border-white/10 p-8 shadow-2xl backdrop-blur">
+            <div className="flex justify-center mb-8">
+              <div
+                className={`h-32 w-32 rounded-full flex items-center justify-center text-5xl ${
+                  recording
+                    ? "bg-red-500 shadow-[0_0_60px_rgba(239,68,68,0.8)] animate-pulse"
+                    : "bg-gradient-to-br from-cyan-500 to-purple-600 shadow-[0_0_60px_rgba(34,211,238,0.4)]"
+                }`}
+              >
+                🎙️
+              </div>
+            </div>
+
+            <div className="flex justify-center gap-4 mb-8">
+              {!recording ? (
+                <button
+                  onClick={startRecording}
+                  className="px-8 py-4 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-600 font-semibold hover:scale-105 transition"
+                >
+                  Start Recording
+                </button>
+              ) : (
+                <button
+                  onClick={stopRecording}
+                  className="px-8 py-4 rounded-xl bg-red-500 font-semibold hover:scale-105 transition"
+                >
+                  Stop Recording
+                </button>
+              )}
+            </div>
+
+            <div className="border border-dashed border-slate-600 rounded-2xl p-6 text-center">
+              <p className="text-slate-400 mb-4">Or upload an audio file</p>
+
+              <input
+                type="file"
+                accept="audio/*"
+                onChange={uploadAudio}
+                className="block w-full text-sm text-slate-300 file:mr-4 file:py-3 file:px-5 file:rounded-xl file:border-0 file:bg-purple-600 file:text-white hover:file:bg-purple-700"
+              />
+            </div>
+
+            {audio && (
+              <div className="mt-8">
+                <audio controls src={audio} className="w-full"></audio>
+
+                <a
+                  href={audio}
+                  download="recording.webm"
+                  className="mt-4 inline-block w-full text-center px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700"
+                >
+                  Download Audio
+                </a>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-3xl bg-white/10 border border-white/10 p-8 shadow-2xl backdrop-blur">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-2xl font-bold">Transcript</h3>
+
+              {loading && (
+                <span className="text-yellow-400 animate-pulse">
+                  Processing...
+                </span>
+              )}
+            </div>
+
+            <div className="min-h-[300px] rounded-2xl bg-black/30 border border-white/10 p-6 text-slate-200 leading-relaxed">
+              {loading ? (
+                <p className="text-slate-400">AI is transcribing your audio...</p>
+              ) : transcript ? (
+                <p>{transcript}</p>
+              ) : (
+                <p className="text-slate-500">
+                  Your transcript will appear here after recording or uploading audio.
+                </p>
+              )}
+            </div>
+
+            {transcript && (
+              <div className="flex gap-4 mt-6">
+                <button
+                  onClick={copyTranscript}
+                  className="flex-1 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700"
+                >
+                  Copy
+                </button>
+
+                <button
+                  onClick={downloadTranscript}
+                  className="flex-1 px-5 py-3 rounded-xl bg-purple-600 hover:bg-purple-700"
+                >
+                  Download TXT
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-3xl bg-white/10 border border-white/10 p-8 shadow-2xl backdrop-blur">
+            <h3 className="text-2xl font-bold mb-6">Transcript History</h3>
+
+            <div className="space-y-4 max-h-[430px] overflow-y-auto pr-2">
+              {history.length === 0 ? (
+                <p className="text-slate-500">No history yet.</p>
+              ) : (
+                history.map((item, index) => (
+                  <div
+                    key={index}
+                    className="rounded-2xl bg-black/30 border border-white/10 p-4"
+                  >
+                    <p className="text-xs text-slate-500 mb-2">
+                      {item.created_at} • {item.filename}
+                    </p>
+
+                    <p className="text-sm text-slate-300 line-clamp-4">
+                      {item.text}
+                    </p>
+
+                    <button
+                      onClick={() => setTranscript(item.text)}
+                      className="mt-3 text-cyan-400 text-sm hover:underline"
+                    >
+                      View Transcript
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className="grid md:grid-cols-4 gap-4 mt-10">
+          <div className="rounded-2xl bg-white/10 border border-white/10 p-5">
+            <p className="text-slate-400">Engine</p>
+            <h4 className="text-xl font-bold">Whisper AI</h4>
+          </div>
+
+          <div className="rounded-2xl bg-white/10 border border-white/10 p-5">
+            <p className="text-slate-400">Input</p>
+            <h4 className="text-xl font-bold">Record / Upload</h4>
+          </div>
+
+          <div className="rounded-2xl bg-white/10 border border-white/10 p-5">
+            <p className="text-slate-400">Export</p>
+            <h4 className="text-xl font-bold">TXT</h4>
+          </div>
+
+          <div className="rounded-2xl bg-white/10 border border-white/10 p-5">
+            <p className="text-slate-400">History</p>
+            <h4 className="text-xl font-bold text-emerald-400">
+              {history.length} Saved
+            </h4>
+          </div>
+        </section>
+      </div>
+    </main>
   );
 }
